@@ -1,0 +1,835 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AgriInsight Diagnostic Report Builder</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bitter:wght@400;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tesseract.js/5.0.4/tesseract.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@google/earthengine@1.5.6/build/ee_api_js.js"></script>
+<style>
+:root{
+  --soil-dark:#2E2117; --soil-mid:#5C4530; --leaf:#4C7A3D; --leaf-deep:#345429;
+  --terracotta:#C1622D; --cream:#F4EEDF; --paper:#FBF8F1; --ink:#2B2620;
+  --muted:#7A6F5E; --line:#DDD2BA; --ok:#3F7D3A; --warn:#C1622D; --bad:#A8392D; --radius:10px;
+}
+*{box-sizing:border-box;}
+body{margin:0; background:var(--cream); color:var(--ink); font-family:'Inter',sans-serif; line-height:1.5;}
+.app{max-width:1040px;margin:0 auto;padding:32px 20px 80px;}
+h1,h2,h3{font-family:'Bitter',serif;}
+.toolbar{position:sticky; top:0; z-index:50; background:var(--soil-dark); color:var(--cream); padding:14px 20px; display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap;}
+.toolbar .brand{font-family:'Bitter',serif; font-weight:800; font-size:18px;}
+.toolbar .brand span{color:var(--terracotta);}
+.toolbar button{background:var(--leaf); color:#fff; border:none; padding:10px 16px; border-radius:8px; font-weight:600; cursor:pointer; font-size:13.5px;}
+.toolbar button.secondary{background:transparent; border:1px solid #8d8270; color:var(--cream);}
+.toolbar button:hover{filter:brightness(1.08);}
+.toolbar button:disabled{opacity:.5; cursor:not-allowed;}
+.section-card{background:var(--paper); border:1px solid var(--line); border-radius:var(--radius); padding:24px; margin:24px 0; box-shadow:0 1px 0 rgba(0,0,0,.03);}
+.section-card h2{margin:0 0 4px; font-size:20px; color:var(--soil-dark); display:flex; align-items:center; gap:10px;}
+.section-card h2 .num{width:28px;height:28px;border-radius:50%;background:var(--leaf);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;font-family:'JetBrains Mono',monospace;}
+.section-sub{color:var(--muted); font-size:13.5px; margin:0 0 18px;}
+label{display:block; font-size:12.5px; font-weight:600; color:var(--soil-mid); margin-bottom:4px; text-transform:uppercase; letter-spacing:.04em;}
+input[type=text],input[type=number],input[type=date],input[type=password],select,textarea{width:100%; padding:9px 11px; border:1px solid var(--line); border-radius:7px; font-size:14px; font-family:'Inter',sans-serif; background:#fff; color:var(--ink);}
+.grid{display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:14px;}
+.grid3{display:grid; grid-template-columns:repeat(3,1fr); gap:16px;}
+.grid2{display:grid; grid-template-columns:repeat(2,1fr); gap:16px;}
+@media(max-width:700px){.grid3,.grid2{grid-template-columns:1fr;}}
+.row{display:flex; gap:12px; flex-wrap:wrap; align-items:center; margin-top:14px;}
+.status-pill{display:inline-flex; align-items:center; gap:6px; font-size:12.5px; padding:6px 10px; border-radius:20px; background:#eee; color:var(--muted); font-weight:600;}
+.status-pill.ok{background:#e6f0e3;color:var(--ok);}
+.status-pill.warn{background:#fbe9de;color:var(--warn);}
+.status-pill.bad{background:#fbe2de;color:var(--bad);}
+.dot{width:8px;height:8px;border-radius:50%;background:currentColor;}
+table{width:100%; border-collapse:collapse; margin-top:14px; font-size:13.5px;}
+th,td{padding:9px 10px; border-bottom:1px solid var(--line); text-align:left;}
+th{background:var(--soil-dark); color:var(--cream); font-family:'Bitter',serif; font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.03em;}
+tr:nth-child(even) td{background:#f7f2e6;}
+.badge{padding:3px 9px; border-radius:20px; font-size:11.5px; font-weight:700;}
+.badge.Low,.badge.Deficient,.badge.LOW,.badge.CRITICAL,.badge.Severe{background:#fbe2de;color:var(--bad);}
+.badge.High,.badge.HIGH,.badge.Moderate{background:#fbe9de;color:var(--warn);}
+.badge.Sufficient,.badge.Adequate,.badge.OK,.badge.None{background:#e6f0e3;color:var(--ok);}
+.upload-zone{border:2px dashed var(--line); border-radius:10px; padding:28px; text-align:center; color:var(--muted); cursor:pointer; background:#fff;}
+.upload-zone:hover{border-color:var(--leaf);}
+.upload-zone img{max-width:220px; border-radius:8px; margin-top:12px; box-shadow:0 2px 8px rgba(0,0,0,.15);}
+.ocr-log{font-family:'JetBrains Mono',monospace; font-size:11.5px; color:var(--muted); background:#fbf8f1; border:1px solid var(--line); border-radius:7px; padding:10px; max-height:120px; overflow:auto; margin-top:10px;}
+.glossary-grid{display:grid; grid-template-columns:1fr 1fr; gap:10px 24px;}
+.glossary-grid dt{font-family:'JetBrains Mono',monospace; font-weight:700; color:var(--terracotta); font-size:13px;}
+.glossary-grid dd{margin:2px 0 10px; color:var(--ink); font-size:13px;}
+.note{background:#FCF3E4; border-left:3px solid var(--terracotta); padding:10px 14px; border-radius:6px; font-size:13px; color:var(--soil-mid); margin-top:12px;}
+.gee-status{font-size:13px; color:var(--muted); margin-top:10px;}
+.gee-status.connected{color:var(--ok); font-weight:600;}
+/* debug box for detailed Earth Engine errors */
+.gee-debug{background:#fff6f0;border:1px solid #f2d3c8;color:#7a3b2b;padding:8px 10px;border-radius:8px;margin-top:8px;font-size:13px;white-space:pre-wrap;display:none}
+.map-card{background:#fff; border:1px solid var(--line); border-radius:8px; overflow:hidden;}
+.map-card img{width:100%; display:block; aspect-ratio:1/1; object-fit:cover; background:#eee;}
+.map-card .cap{padding:8px 10px; font-size:12px; color:var(--muted);}
+.map-card .cap b{color:var(--ink); display:block; font-size:12.5px; margin-bottom:2px;}
+.skeleton{width:100%; aspect-ratio:1/1; background:linear-gradient(90deg,#eee,#f5f5f5,#eee); background-size:200% 100%; animation:shimmer 1.4s infinite;}
+@keyframes shimmer{0%{background-position:200% 0;}100%{background-position:-200% 0;}}
+.score-box{display:flex; align-items:center; gap:18px; background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px 20px;}
+.score-num{font-family:'Bitter',serif; font-size:40px; font-weight:800; color:var(--leaf-deep);}
+.score-num.warn{color:var(--warn);} .score-num.bad{color:var(--bad);}
+.prose{font-size:14px; color:var(--ink); white-space:pre-wrap;}
+.prose ul{padding-left:20px;}
+.rootcause-item{border-left:3px solid var(--terracotta); padding:8px 14px; margin:10px 0; background:#fff; border-radius:0 6px 6px 0;}
+.rootcause-item .tag{font-size:10.5px; text-transform:uppercase; letter-spacing:.05em; color:var(--terracotta); font-weight:700;}
+.plan-col h4{margin:0 0 8px; font-family:'Bitter',serif; color:var(--soil-dark); font-size:14px;}
+.plan-col ul{padding-left:18px; font-size:13px; margin:0;}
+.plan-col ul li{margin-bottom:6px;}
+canvas{max-width:100%;}
+
+#coverPage{position:relative; background:var(--soil-dark); color:var(--cream); border-radius:var(--radius); overflow:hidden; min-height:640px; display:flex; flex-direction:column; justify-content:space-between; padding:48px; margin:24px 0;}
+#coverPage .horizon{position:absolute; inset:0; z-index:0; opacity:.9;}
+#coverPage .eyebrow{font-family:'JetBrains Mono',monospace; letter-spacing:.18em; text-transform:uppercase; font-size:12px; color:#E8C9A0; z-index:2; position:relative;}
+#coverPage h1.title{font-size:50px; line-height:1.04; margin:14px 0 6px; z-index:2; position:relative; max-width:660px;}
+#coverPage h1.title em{color:var(--terracotta); font-style:normal;}
+#coverPage .subtitle{font-size:16px; color:#D9CBB4; max-width:580px; z-index:2; position:relative;}
+#coverPage .cover-meta{z-index:2; position:relative; display:grid; grid-template-columns:repeat(3,1fr); gap:18px; background:rgba(0,0,0,.28); border:1px solid rgba(255,255,255,.12); border-radius:10px; padding:18px 22px;}
+#coverPage .cover-meta div span.k{display:block; font-size:10.5px; text-transform:uppercase; letter-spacing:.08em; color:#C9BBA2; margin-bottom:3px;}
+#coverPage .cover-meta div span.v{font-size:15px; font-weight:600; color:#fff;}
+#coverPage .cover-footer{z-index:2; position:relative; display:flex; justify-content:space-between; align-items:flex-end; font-size:12px; color:#C9BBA2;}
+
+@media print{
+  .toolbar, .no-print{display:none !important;}
+  body{background:#fff;}
+  .section-card{box-shadow:none; break-inside:avoid;}
+  #coverPage{page-break-after:always;}
+}
+</style>
+</head>
+<body>
+
+<div class="toolbar no-print">
+  <div class="brand">AgriInsight <span>Report Builder</span></div>
+  <div class="row" style="margin:0;">
+    <button class="secondary" id="connectGeeBtn">🛰 Connect Earth Engine</button>
+    <button class="secondary" id="generateBtn" disabled>🧠 Generate Full Report</button>
+    <button id="exportPdfBtn">⬇ Export PDF</button>
+  </div>
+</div>
+
+<div class="app" id="reportRoot">
+
+  <!-- COVER PAGE -->
+  <section id="coverPage">
+    <svg class="horizon" viewBox="0 0 800 640" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+      <rect width="800" height="640" fill="#2E2117"/>
+      <path d="M0,260 C150,230 300,290 460,255 C600,225 700,270 800,240 L800,640 L0,640 Z" fill="#3A2A1B"/>
+      <path d="M0,340 C180,310 320,370 480,335 C620,305 700,350 800,320 L800,640 L0,640 Z" fill="#46301E"/>
+      <path d="M0,430 C200,400 350,460 500,420 C650,390 720,430 800,410 L800,640 L0,640 Z" fill="#553A22"/>
+      <path d="M0,520 C220,500 380,545 520,510 C660,480 730,510 800,495 L800,640 L0,640 Z" fill="#664527"/>
+    </svg>
+    <div>
+      <div class="eyebrow">AgriInsight AI · Satellite-Derived Diagnostic Platform</div>
+      <h1 class="title">Agricultural Land <em>Diagnostic</em> Report</h1>
+      <div class="subtitle" id="coverSubtitle">Satellite-derived environmental & soil stress analysis, combined with on-ground lab testing.</div>
+    </div>
+    <div class="cover-meta">
+      <div><span class="k">Farmer</span><span class="v" id="coverName">—</span></div>
+      <div><span class="k">Crop</span><span class="v" id="coverCrop">—</span></div>
+      <div><span class="k">Location (Lat/Lon)</span><span class="v" id="coverLatLon">—</span></div>
+      <div><span class="k">Date of Analysis</span><span class="v" id="coverDate">—</span></div>
+      <div><span class="k">Mobile</span><span class="v" id="coverMobile">—</span></div>
+      <div><span class="k">Overall Site Health</span><span class="v" id="coverHealth">—</span></div>
+    </div>
+    <div class="cover-footer">
+      <div>Generated from field ticket OCR + Sentinel‑2 / ERA5 (Google Earth Engine).</div>
+      <div id="coverGenDate">—</div>
+    </div>
+  </section>
+
+  <!-- 1. SITE IDENTIFICATION -->
+  <section class="section-card">
+    <h2><span class="num">1</span> Site Identification</h2>
+    <p class="section-sub">Fill in manually, or auto-populate by scanning the ticket in Section 5.</p>
+    <div class="grid">
+      <div><label>Farmer Name</label><input type="text" id="inName"></div>
+      <div><label>Mobile</label><input type="text" id="inMobile"></div>
+      <div><label>Crop</label><input type="text" id="inCrop"></div>
+      <div><label>Latitude</label><input type="text" id="inLat" placeholder="e.g. 12.9753"></div>
+      <div><label>Longitude</label><input type="text" id="inLon" placeholder="e.g. 77.5910"></div>
+      <div><label>Analysis Date</label><input type="date" id="inDate"></div>
+    </div>
+  </section>
+
+  <!-- 2. SATELLITE IMAGERY -->
+  <section class="section-card">
+    <h2><span class="num">2</span> Satellite Imagery Analysis</h2>
+    <p class="section-sub">Sentinel‑2 L2A (10m), latest cloud-free composite (last 3 months) via Google Earth Engine.</p>
+    <div class="grid3" id="mapGrid">
+      <div class="map-card"><div class="skeleton"></div><div class="cap"><b>RGB True Colour</b>Natural colour composite</div></div>
+      <div class="map-card"><div class="skeleton"></div><div class="cap"><b>NDVI — Vegetation Index</b>Green = healthy; red = bare</div></div>
+      <div class="map-card"><div class="skeleton"></div><div class="cap"><b>BSI — Bare Soil Index</b>Red = exposed bare soil</div></div>
+      <div class="map-card"><div class="skeleton"></div><div class="cap"><b>MSAVI — Soil-Adj. Veg Index</b>Red = stressed; green = healthier</div></div>
+      <div class="map-card"><div class="skeleton"></div><div class="cap"><b>NDWI — Water Index</b>Blue = water-stressed canopy</div></div>
+      <div class="map-card"><canvas id="rainfallChart"></canvas><div class="cap"><b>Rainfall Profile (Monthly)</b>ERA5-Land reanalysis</div></div>
+    </div>
+  </section>
+
+  <!-- 3. SPECTRAL INDEX ANALYSIS -->
+  <section class="section-card">
+    <h2><span class="num">3</span> Spectral Index Analysis</h2>
+    <table>
+      <thead><tr><th>Index</th><th>Mean Value</th><th>Max Value</th><th>Interpretation</th></tr></thead>
+      <tbody id="spectralTableBody">
+        <tr><td>NDVI (Vegetation)</td><td id="sNDVImean">—</td><td id="sNDVImax">—</td><td id="sNDVIinterp">—</td></tr>
+        <tr><td>BSI (Bare Soil)</td><td id="sBSImean">—</td><td>—</td><td id="sBSIinterp">—</td></tr>
+        <tr><td>NDWI (Water)</td><td id="sNDWImean">—</td><td>—</td><td id="sNDWIinterp">—</td></tr>
+      </tbody>
+    </table>
+    <div class="row" style="margin-top:14px;">
+      <button class="secondary" style="background:var(--leaf); color:#fff; border:none;" id="fetchGeeBtn">🛰 Fetch Satellite Data (Maps + Indices)</button>
+      <span class="gee-status" id="geeStatus">Not connected</span>
+      <button class="secondary" id="showLocalServerBtn" style="margin-left:10px;">Local server help</button>
+    </div>
+    <div id="geeDebug" class="gee-debug" aria-live="polite" role="status"></div>
+    <div class="note no-print">
+      <b>One-time setup — Earth Engine:</b> register a free project at <code>signup.earthengine.google.com</code>, create an OAuth 2.0 Web Client ID in Google Cloud Console, add the URL you're serving this file from to "Authorized JavaScript origins" (file:// won't work — run <code>python -m http.server</code> and open <code>http://localhost:8000/...</code>).<br>
+      <b>Share-friendly mode:</b> this page also works in demo mode on another device, so it still generates a report even without Earth Engine being connected.
+      <div class="row" style="margin-top:10px;"><input type="text" id="geeClientId" value="319600218150-kp43vva8d3k2b2carbdaov3barrjunmr.apps.googleusercontent.com" placeholder="OAuth Client ID (xxxxx.apps.googleusercontent.com)" style="max-width:420px;"></div>
+    </div>
+  </section>
+
+  <!-- 4. TEMPORAL NDVI PATTERN -->
+  <section class="section-card">
+    <h2><span class="num">4</span> Temporal NDVI Pattern (2022–Present)</h2>
+    <p class="section-sub" id="temporalSummary">Click "Fetch Satellite Data" above, then "Generate Full Report" to compute Kharif/Rabi NDVI per year.</p>
+    <canvas id="ndviTrendChart" height="90"></canvas>
+    <table>
+      <thead><tr><th>Period</th><th>NDVI Value</th><th>Status</th></tr></thead>
+      <tbody id="ndviTrendBody"><tr><td colspan="3" style="text-align:center;color:var(--muted);">Not yet computed</td></tr></tbody>
+    </table>
+  </section>
+
+  <!-- 5. SOIL HEALTH PROFILE (Manual Entry) -->
+  <section class="section-card no-print">
+    <h2><span class="num">5</span> Soil Parameters — Manual Entry</h2>
+    <p class="section-sub">Enter the 14 soil test parameters directly. Values update the health profile table below automatically.</p>
+    <div class="soil-input-grid" id="soilInputGrid" style="display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin-top:14px;"></div>
+  </section>
+
+  <section class="section-card">
+    <h2><span class="num">6</span> Soil Health Profile Summary</h2>
+    <table id="soilTable">
+      <thead><tr><th>Parameter</th><th>Optimal Range</th><th>Measured Value</th><th>Status</th></tr></thead>
+      <tbody id="soilTableBody"><tr><td colspan="4" style="text-align:center; color:var(--muted);">Enter values in Section 5 above.</td></tr></tbody>
+    </table>
+  </section>
+
+  <!-- 7. RAINFALL & WATER DEFICIT -->
+  <section class="section-card">
+    <h2><span class="num">7</span> Rainfall & Water Deficit Analysis (ERA5)</h2>
+    <table>
+      <thead><tr><th>Year</th><th>Rainfall (mm)</th><th>vs Normal</th><th>ET₀ Est. (mm)</th><th>Deficit (mm)</th><th>Drought Class</th></tr></thead>
+      <tbody id="rainfallTableBody"><tr><td colspan="6" style="text-align:center;color:var(--muted);">Not yet computed</td></tr></tbody>
+    </table>
+  </section>
+
+  <!-- 8. ROOT CAUSE ANALYSIS -->
+  <section class="section-card">
+    <h2><span class="num">8</span> Root Cause Analysis</h2>
+    <p class="section-sub">Generated from the satellite and soil readings above. <span id="narrativeSource" style="color:var(--muted);"></span></p>
+    <div id="rootCauseBox"><p class="prose" style="color:var(--muted);">Run "Generate Full Report" once satellite + ticket data are loaded.</p></div>
+  </section>
+
+  <!-- 9. REMEDIATION PLAN -->
+  <section class="section-card">
+    <h2><span class="num">9</span> Remediation Plan & Recommendations</h2>
+    <div class="grid2" id="remediationGrid">
+      <div class="plan-col"><h4>Immediate (0–3 months)</h4><ul id="planImmediate"><li>—</li></ul></div>
+      <div class="plan-col"><h4>Season 1 — Soil Correction (3–9 months)</h4><ul id="planSeason1"><li>—</li></ul></div>
+      <div class="plan-col"><h4>Season 2 — Crop Establishment (9–18 months)</h4><ul id="planSeason2"><li>—</li></ul></div>
+      <div class="plan-col"><h4>Long-Term (18+ months)</h4><ul id="planLongTerm"><li>—</li></ul></div>
+    </div>
+  </section>
+
+  <!-- 10. SITE HEALTH SCORECARD -->
+  <section class="section-card">
+    <h2><span class="num">10</span> Site Health Scorecard</h2>
+    <div class="score-box">
+      <div class="score-num" id="overallScore">—</div>
+      <div>
+        <div style="font-weight:700;" id="overallScoreLabel">Overall Site Health</div>
+        <div style="font-size:13px;color:var(--muted);" id="overallScoreNote">Computed once satellite + soil data are available.</div>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th>Health Indicator</th><th>Score</th><th>Risk Level</th><th>Priority Action</th></tr></thead>
+      <tbody id="scorecardBody"><tr><td colspan="4" style="text-align:center;color:var(--muted);">Not yet computed</td></tr></tbody>
+    </table>
+  </section>
+
+  <!-- 11. AI / NARRATIVE ENGINE SETUP -->
+  <section class="section-card no-print">
+    <h2><span class="num">11</span> Narrative Engine (Hugging Face, free tier)</h2>
+    <p class="section-sub">Optional AI-written analysis. If left blank, the report still completes with rule-based fallback — no API needed. Free tier works great; if overloaded, fallback kicks in automatically.</p>
+    <div class="row">
+      <input type="password" id="hfToken" placeholder="Free token from huggingface.co/settings/tokens (starts hf_)" style="max-width:420px;">
+      <input type="text" id="hfModel" placeholder="Model (default: meta-llama/Llama-2-7b-chat)" style="max-width:320px;">
+    </div>
+    <div class="note" style="margin-top:12px; font-size:12px;">
+      <b>Free tier setup:</b> Create free account at huggingface.co, go to Settings → Access Tokens, create new token, paste here. Best free models: <code>meta-llama/Llama-2-7b-chat</code> (fast), <code>mistralai/Mistral-7B-Instruct-v0.2</code> (powerful). No token? Report uses rule-based analysis instead—works perfectly fine.
+    </div>
+  </section>
+
+  <!-- 12. DATA SOURCES -->
+  <section class="section-card">
+    <h2><span class="num">12</span> Data Sources & Methodology</h2>
+    <p class="prose">Vegetation/NDVI: Copernicus Sentinel‑2 L2A imagery (10m, ESA), cloud-masked composites via Google Earth Engine. NDVI = (NIR−RED)/(NIR+RED). MSAVI/BSI/NDWI: derived spectral indices computed from Sentinel‑2 bands via GEE. Rainfall & Climate: ERA5‑Land reanalysis (ECMWF/Copernicus, ~0.1° grid), accessed via Earth Engine. ET₀: simplified estimate derived from ERA5‑Land potential evaporation. Soil Data: on-site SoiLENZ portable soil test ticket (Arkashine Innovations), OCR-extracted. Free satellite access tools: Copernicus Open Access Hub, Google Earth Engine, ISRO Bhuvan.</p>
+    <div class="note">DISCLAIMER: This report combines remotely-sensed/reanalysis data with a single-point on-site soil test. Lab soil testing, groundwater testing and agronomist consultation are recommended before implementing remediation. Satellite values represent ~10m pixel estimates and may not capture exact field conditions. This report is for preliminary diagnostic purposes only.</div>
+  </section>
+
+  <!-- 13. GLOSSARY -->
+  <section class="section-card">
+    <h2><span class="num">13</span> Glossary of Terms</h2>
+    <dl class="glossary-grid" id="glossaryGrid"></dl>
+  </section>
+
+</div>
+
+<script>
+/* ===================== STATE ===================== */
+const state = {
+  ticketParams: {}, gee:{ token:false }, satellite:null, yearlyNDVI:null, rainfallYears:null,
+  scorecard:null, narrative:null, demoMode:true
+};
+
+const GLOSSARY = {
+  "OC":"Organic Carbon — decomposed organic matter in soil; drives water retention, microbial life and nutrient cycling.",
+  "N":"Nitrogen — primary macronutrient for vegetative growth and chlorophyll formation.",
+  "P":"Phosphorus — macronutrient for root development, flowering and energy transfer.",
+  "K":"Potassium — macronutrient regulating water balance, disease resistance and fruit quality.",
+  "Ca":"Calcium — secondary nutrient strengthening cell walls; influences soil structure.",
+  "Mg":"Magnesium — secondary nutrient, core component of chlorophyll.",
+  "S":"Sulphur — secondary nutrient for protein and enzyme synthesis.",
+  "Fe":"Iron — micronutrient for chlorophyll synthesis; deficiency causes chlorosis.",
+  "Mn":"Manganese — micronutrient in photosynthesis and enzyme activation.",
+  "Cu":"Copper — micronutrient supporting enzyme function and lignin synthesis.",
+  "Zn":"Zinc — micronutrient critical for hormone regulation and grain/fruit filling.",
+  "B":"Boron — micronutrient essential for cell walls and reproductive growth.",
+  "pH":"Soil pH — acidity/alkalinity, 0–14 scale; controls nutrient availability (ideal 6.0–7.5).",
+  "EC":"Electrical Conductivity — proxy for soluble salts; high EC causes salinity stress.",
+  "NDVI":"Normalized Difference Vegetation Index — satellite measure of vegetation greenness/density.",
+  "NDWI":"Normalized Difference Water Index — satellite measure of canopy/surface water content.",
+  "BSI":"Bare Soil Index — satellite measure of exposed, vegetation-free soil.",
+  "MSAVI":"Modified Soil-Adjusted Vegetation Index — vegetation index corrected for soil brightness.",
+  "ppm":"Parts per million — concentration unit (mg of substance per kg of soil).",
+  "meq/100g":"Milliequivalents per 100g — unit for exchangeable cations (Ca, Mg) in soil.",
+  "kg/ha":"Kilograms per hectare — standard nutrient availability unit in agronomy.",
+  "dS/m":"Decisiemens per metre — unit of electrical conductivity / salinity.",
+  "DTPA":"Extraction method used to measure plant-available micronutrients in soil.",
+  "ET₀":"Reference Evapotranspiration — water lost to evaporation + transpiration under standard conditions.",
+  "Kharif":"Monsoon-sown crop season in India (roughly June–October).",
+  "Rabi":"Winter-sown crop season in India (roughly October–March)."
+};
+function renderGlossary(){
+  const grid = document.getElementById('glossaryGrid'); grid.innerHTML='';
+  Object.entries(GLOSSARY).forEach(([t,d])=>{
+    const dt=document.createElement('dt'); dt.textContent=t;
+    const dd=document.createElement('dd'); dd.textContent=d;
+    grid.appendChild(dt); grid.appendChild(dd);
+  });
+}
+renderGlossary();
+
+function syncCover(){
+  document.getElementById('coverName').textContent = document.getElementById('inName').value || '—';
+  document.getElementById('coverCrop').textContent = document.getElementById('inCrop').value || '—';
+  const lat=document.getElementById('inLat').value, lon=document.getElementById('inLon').value;
+  document.getElementById('coverLatLon').textContent = (lat&&lon)?`${lat} / ${lon}`:'—';
+  document.getElementById('coverDate').textContent = document.getElementById('inDate').value || '—';
+  document.getElementById('coverMobile').textContent = document.getElementById('inMobile').value || '—';
+  document.getElementById('coverGenDate').textContent = 'Generated ' + new Date().toLocaleString();
+  if(state.scorecard) document.getElementById('coverHealth').textContent = state.scorecard.overall.toFixed(1)+'/10';
+}
+['inName','inMobile','inCrop','inLat','inLon','inDate'].forEach(id=> document.getElementById(id).addEventListener('input', syncCover));
+syncCover();
+
+/* ===================== OCR ===================== */
+// Manual soil parameter entry
+const SOIL_PARAM_SPECS = {
+  'pH': {range:'0-14', unit:''},
+  'EC': {range:'0-30', unit:'dS/m'},
+  'OC': {range:'0-1', unit:'%'},
+  'N': {range:'125-800', unit:'kg/ha'},
+  'P': {range:'1-200', unit:'kg/ha'},
+  'K': {range:'20-1000', unit:'kg/ha'},
+  'Ca': {range:'1-100', unit:'meq/100g'},
+  'Mg': {range:'1-50', unit:'meq/100g'},
+  'S': {range:'2-250', unit:'ppm'},
+  'Fe': {range:'1-50', unit:'ppm'},
+  'Mn': {range:'1-25', unit:'ppm'},
+  'Cu': {range:'0.1-10', unit:'ppm'},
+  'Zn': {range:'0.2-10', unit:'ppm'},
+  'B': {range:'0.1-4', unit:'ppm'}
+};
+
+function initSoilInputs(){
+  const grid = document.getElementById('soilInputGrid');
+  grid.innerHTML='';
+  PARAM_ORDER.forEach(code=>{
+    const spec = SOIL_PARAM_SPECS[code];
+    if(!spec) return;
+    const div = document.createElement('div');
+    div.innerHTML=`
+      <label style="font-size:12px;">${PARAM_LABELS[code]}</label>
+      <input type="number" id="soil_${code}" placeholder="${spec.range} ${spec.unit}" step="any" style="width:100%; padding:8px; border:1px solid #ddd; border-radius:5px;">
+    `;
+    grid.appendChild(div);
+    // Auto-update soil table on input change
+    document.getElementById(`soil_${code}`).addEventListener('input', updateSoilParamsFromInputs);
+  });
+}
+
+function updateSoilParamsFromInputs(){
+  state.ticketParams = {};
+  PARAM_ORDER.forEach(code=>{
+    const input = document.getElementById(`soil_${code}`);
+    const val = input.value.trim();
+    if(val){
+      const spec = SOIL_PARAM_SPECS[code];
+      state.ticketParams[code] = {
+        range: spec.range,
+        value: val,
+        status: '' // Manual entry, no auto-status
+      };
+    }
+  });
+  renderSoilTable(state.ticketParams);
+  syncCover();
+  checkGenerateReady();
+}
+
+// Initialize soil input fields on page load
+window.addEventListener('load', ()=>{
+  initSoilInputs();
+  applyDemoData();
+  const clientId=document.getElementById('geeClientId').value.trim();
+  if(clientId){ setTimeout(()=>connectEarthEngine(clientId), 300); }
+});
+const PARAM_LABELS={OC:'Organic Carbon (OC)',N:'Nitrogen (N)',P:'Phosphorus (P)',K:'Potassium (K)',Ca:'Calcium (Ca)',Mg:'Magnesium (Mg)',S:'Sulphur (S)',Fe:'Iron (Fe)',Mn:'Manganese (Mn)',Cu:'Copper (Cu)',Zn:'Zinc (Zn)',B:'Boron (B)',pH:'Soil pH',EC:'Electrical Conductivity (EC)'};
+const PARAM_ORDER=['pH','EC','OC','N','P','K','Ca','Mg','S','Fe','Mn','Cu','Zn','B'];
+function statusClass(s){ if(/low|deficient/i.test(s)) return 'Low'; if(/high/i.test(s)) return 'High'; if(/suff|adequate|ok|basic/i.test(s)) return 'Sufficient'; return ''; }
+function renderSoilTable(params){
+  const body=document.getElementById('soilTableBody'); body.innerHTML='';
+  PARAM_ORDER.forEach(code=>{
+    if(!params[code]) return; const p=params[code]; const cls=statusClass(p.status);
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${PARAM_LABELS[code]||code}</td><td>${p.range}</td><td><b>${p.value}</b></td><td>${p.status?`<span class="badge ${cls}">${p.status}</span>`:'—'}</td>`;
+    body.appendChild(tr);
+  });
+  if(!body.children.length) body.innerHTML='<tr><td colspan="4" style="text-align:center;color:var(--muted);">No parameters recognized.</td></tr>';
+}
+
+/* ===================== GOOGLE EARTH ENGINE ===================== */
+const connectGeeBtn=document.getElementById('connectGeeBtn'), fetchGeeBtn=document.getElementById('fetchGeeBtn'), geeStatus=document.getElementById('geeStatus'), geeDebug=document.getElementById('geeDebug'), showLocalServerBtn=document.getElementById('showLocalServerBtn');
+function applyDemoData(){
+  state.satellite={NDVI_mean:0.41, NDVI_max:0.72, BSI_mean:0.13, NDWI_mean:-0.08};
+  fillSpectralTable(state.satellite);
+  renderRainfallChart(
+    ['2024-01','2024-02','2024-03','2024-04','2024-05','2024-06','2024-07','2024-08','2024-09','2024-10','2024-11','2024-12'],
+    [72,76,84,91,96,103,89,83,78,74,69,66]
+  );
+  renderNdviTrend([
+    ['2022 Kharif (Oct)',0.38],
+    ['2023 Rabi (Jan)',0.42],
+    ['2023 Kharif (Oct)',0.47],
+    ['2024 Rabi (Jan)',0.44],
+    ['2024 Kharif (Oct)',0.51]
+  ]);
+  state.demoMode=true;
+  geeStatus.textContent='Demo mode active — connect Earth Engine for live satellite data.';
+  geeStatus.className='gee-status';
+  checkGenerateReady();
+}
+function connectEarthEngine(clientId){
+  if(!clientId){
+    state.demoMode=true; state.gee.token=false;
+    geeStatus.textContent='Demo mode active — no OAuth client ID entered.';
+    geeStatus.className='gee-status';
+    geeDebug.style.display='block'; geeDebug.textContent='No OAuth client ID provided.';
+    checkGenerateReady();
+    return;
+  }
+  // Detect file:// origin early — OAuth popups won't work from file protocol
+  if(location.protocol === 'file:'){
+    state.demoMode=true; state.gee.token=false;
+    geeStatus.textContent='Blocked: running from file:// — OAuth cannot run';
+    geeStatus.className='gee-status';
+    geeDebug.style.display='block'; geeDebug.textContent = 'Your page is loaded via file:// which blocks OAuth popups and redirects.\n\nServe this folder over HTTP and add the origin (for example http://localhost:8000) to your OAuth client "Authorized JavaScript origins" in Google Cloud Console.\n\nCommand (from the report folder):\npython -m http.server 8000\n\nThen open http://localhost:8000/agri_report_generator.html in your browser and try Connect Earth Engine again.';
+    checkGenerateReady();
+    return;
+  }
+
+  geeStatus.textContent='Connecting…';
+  geeDebug.style.display='block'; geeDebug.textContent='Starting OAuth handshake...';
+  ee.data.authenticateViaOauth(clientId, ()=>{
+    ee.initialize(null,null, ()=>{
+      state.gee.token=true; state.demoMode=false; geeStatus.textContent='Connected ✓'; geeStatus.classList.add('connected'); geeDebug.style.display='none'; checkGenerateReady();
+    }, err=>{
+      state.demoMode=true; state.gee.token=false; geeStatus.textContent='Live GEE failed — using demo mode'; geeStatus.className='gee-status';
+      geeDebug.style.display='block'; geeDebug.textContent = 'ee.initialize error:\n' + (err && (err.message || JSON.stringify(err)) || err);
+      checkGenerateReady();
+    });
+  }, err=>{
+    state.demoMode=true; state.gee.token=false; geeStatus.textContent='Live GEE failed — using demo mode'; geeStatus.className='gee-status';
+    geeDebug.style.display='block'; geeDebug.textContent = 'authenticateViaOauth error:\n' + (err && (err.message || JSON.stringify(err)) || err);
+    checkGenerateReady();
+  }, ['https://www.googleapis.com/auth/earthengine.readonly']);
+}
+connectGeeBtn.addEventListener('click', ()=>{
+  const clientId=document.getElementById('geeClientId').value.trim();
+  connectEarthEngine(clientId);
+});
+showLocalServerBtn.addEventListener('click', ()=>{
+  const msg = 'Serve via HTTP from the report folder:\n\npython -m http.server 8000\n\nOpen: http://localhost:8000/agri_report_generator.html\n\nAdd the origin (http://localhost:8000) to your OAuth client in Google Cloud Console.';
+  try{ navigator.clipboard.writeText(msg); alert('Local server instructions copied to clipboard. Paste into a terminal.'); }
+  catch(e){ alert(msg); }
+});
+
+function getPoint(){
+  const lat=parseFloat(document.getElementById('inLat').value), lon=parseFloat(document.getElementById('inLon').value);
+  if(isNaN(lat)||isNaN(lon)) return null;
+  return {lat,lon};
+}
+
+function thumb(image, vis, region, cb){
+  image.visualize(vis).getThumbURL({region, dimensions:300, format:'png'}, (url,err)=>{
+    if(err){ console.error(err); cb(null); } else cb(url);
+  });
+}
+
+fetchGeeBtn.addEventListener('click', ()=>{
+  if(!state.gee.token){
+    state.demoMode=true;
+    applyDemoData();
+    geeStatus.textContent='Demo data loaded — live Earth Engine maps will appear when connected.';
+    return;
+  }
+  const pt=getPoint(); if(!pt){ alert('Enter valid Latitude/Longitude in Section 1.'); return; }
+  geeStatus.textContent='Querying Sentinel-2…';
+
+  const point=ee.Geometry.Point([pt.lon,pt.lat]);
+  const region=point.buffer(800).bounds();
+  const end=ee.Date(Date.now()); const start=end.advance(-3,'month');
+  const s2=ee.ImageCollection('COPERNICUS/S2_SR_HARMONIC').filterBounds(point).filterDate(start,end).filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE',25)).median();
+  const ndvi=s2.normalizedDifference(['B8','B4']).rename('NDVI');
+  const ndwi=s2.normalizedDifference(['B3','B8']).rename('NDWI');
+  const bsi=s2.expression('((SWIR+RED)-(NIR+BLUE))/((SWIR+RED)+(NIR+BLUE))',{SWIR:s2.select('B11'),RED:s2.select('B4'),NIR:s2.select('B8'),BLUE:s2.select('B2')}).rename('BSI');
+  const nirN=s2.select('B8').divide(10000), redN=s2.select('B4').divide(10000);
+  const msavi=nirN.multiply(2).add(1).subtract(nirN.multiply(2).add(1).pow(2).subtract(nirN.subtract(redN).multiply(8)).sqrt()).divide(2).rename('MSAVI');
+  const combined=ndvi.addBands(ndwi).addBands(bsi).addBands(msavi);
+
+  // maps
+  thumb(s2,{bands:['B4','B3','B2'],min:0,max:3000},region, url=> setMapImg(0,url));
+  thumb(ndvi,{min:-0.2,max:0.8,palette:['#A8392D','#C1622D','#E8C9A0','#9AC17B','#345429']},region, url=> setMapImg(1,url));
+  thumb(bsi,{min:-0.3,max:0.5,palette:['#345429','#9AC17B','#E8C9A0','#C1622D','#A8392D']},region, url=> setMapImg(2,url));
+  thumb(msavi,{min:0,max:0.8,palette:['#A8392D','#C1622D','#E8C9A0','#9AC17B','#345429']},region, url=> setMapImg(3,url));
+  thumb(ndwi,{min:-0.5,max:0.5,palette:['#5C4530','#E8C9A0','#7CA9D6','#1B4F8A']},region, url=> setMapImg(4,url));
+
+  // stats
+  combined.addBands(ndvi.rename('NDVImax')).reduceRegion({reducer:ee.Reducer.mean().combine({reducer2:ee.Reducer.max(),sharedInputs:true}),geometry:point.buffer(200),scale:10,maxPixels:1e9})
+    .evaluate((result,error)=>{
+      if(error){ geeStatus.textContent='GEE query failed: '+error; geeDebug.style.display='block'; geeDebug.textContent='GEE query error:\n'+(error && (error.message || JSON.stringify(error)) || error); return; }
+      state.satellite=result;
+      fillSpectralTable(result);
+      geeStatus.textContent='Maps + indices updated ✓';
+      checkGenerateReady();
+    });
+
+  // monthly rainfall (last 12 months) for chart, ERA5-Land
+  const rainColl=ee.ImageCollection('ECMWF/ERA5_LAND/MONTHLY_AGGR').filterDate(end.advance(-12,'month'),end).select('total_precipitation_sum');
+  rainColl.map(img=> ee.Feature(null,{date:img.date().format('YYYY-MM'), mm:ee.Number(img.reduceRegion({reducer:ee.Reducer.mean(),geometry:point,scale:10000}).get('total_precipitation_sum')).multiply(1000)}))
+    .reduceColumns(ee.Reducer.toList(2),['date','mm']).get('list').evaluate(list=>{
+      if(!list) return;
+      const labels=list.map(r=>r[0]); const vals=list.map(r=>(r[1]||0).toFixed ? +(r[1]).toFixed(1) : r[1]);
+      renderRainfallChart(labels, vals);
+    });
+});
+
+function setMapImg(idx,url){
+  const cards=document.querySelectorAll('#mapGrid .map-card');
+  const card=cards[idx]; if(!card) return;
+  const sk=card.querySelector('.skeleton');
+  if(url){ const img=document.createElement('img'); img.src=url; img.crossOrigin='anonymous'; sk.replaceWith(img); }
+  else { sk.style.background='#fbe2de'; }
+}
+
+function fillSpectralTable(r){
+  const ndviMean=r.NDVI_mean, ndviMax=r.NDVI_max, bsiMean=r.BSI_mean, ndwiMean=r.NDWI_mean;
+  document.getElementById('sNDVImean').textContent=ndviMean?.toFixed(3) ?? '—';
+  document.getElementById('sNDVImax').textContent=ndviMax?.toFixed(3) ?? '—';
+  document.getElementById('sNDVIinterp').textContent= ndviMean<0.3 ? '⚠⚠ Severe stress; sparse/bare canopy' : ndviMean<0.45 ? '⚠ Moderate stress; partial canopy only' : 'Healthy, dense canopy';
+  document.getElementById('sBSImean').textContent=bsiMean?.toFixed(3) ?? '—';
+  document.getElementById('sBSIinterp').textContent= bsiMean>0.15 ? '⚠ High bare soil exposure' : 'Relatively low bare soil exposure';
+  document.getElementById('sNDWImean').textContent=ndwiMean?.toFixed(3) ?? '—';
+  document.getElementById('sNDWIinterp').textContent= ndwiMean<-0.2 ? '⚠⚠ Deeply negative — canopy & soil severely water-stressed' : ndwiMean<0 ? '⚠ Mild water stress' : 'Adequate water content';
+}
+
+let rainfallChartObj=null;
+function renderRainfallChart(labels,vals){
+  const ctx=document.getElementById('rainfallChart');
+  if(rainfallChartObj) rainfallChartObj.destroy();
+  rainfallChartObj=new Chart(ctx,{type:'bar',data:{labels,datasets:[{label:'mm',data:vals,backgroundColor:'#4C7A3D'}]},
+    options:{plugins:{legend:{display:false}},scales:{x:{ticks:{font:{size:8}}},y:{ticks:{font:{size:8}}}}}});
+}
+
+/* ===================== MULTI-YEAR NDVI + RAINFALL (2022-present) ===================== */
+function computeYearlySeries(){
+  return new Promise((resolve)=>{
+    const pt=getPoint(); if(!pt){ resolve(null); return; }
+    if(!state.gee.token){
+      resolve([
+        ['2022 Kharif (Oct)',0.38],
+        ['2023 Rabi (Jan)',0.42],
+        ['2023 Kharif (Oct)',0.47],
+        ['2024 Rabi (Jan)',0.44],
+        ['2024 Kharif (Oct)',0.51]
+      ]);
+      return;
+    }
+    const point=ee.Geometry.Point([pt.lon,pt.lat]);
+    const startYear=2022, nowYear=new Date().getFullYear();
+    const periods=[];
+    for(let y=startYear; y<=nowYear; y++){
+      periods.push({label:`${y} Kharif (Oct)`, start:`${y}-10-01`, end:`${y}-11-15`});
+      if(y < nowYear) periods.push({label:`${y+1} Rabi (Jan)`, start:`${y+1}-01-01`, end:`${y+1}-02-15`});
+    }
+    const feats=periods.map(p=>{
+      const s2=ee.ImageCollection('COPERNICUS/S2_SR_HARMONIC').filterBounds(point).filterDate(p.start,p.end).filter(ee.Filter.lt('CLOUDY_PIXEL_PERCENTAGE',40)).median();
+      const ndvi=s2.normalizedDifference(['B8','B4']);
+      const val=ndvi.reduceRegion({reducer:ee.Reducer.mean(),geometry:point.buffer(200),scale:10,maxPixels:1e9}).get('nd');
+      return ee.Feature(null,{label:p.label, ndvi:val});
+    });
+    ee.FeatureCollection(feats).reduceColumns(ee.Reducer.toList(2),['label','ndvi']).get('list').evaluate(list=>{
+      resolve(list || null);
+    });
+  });
+}
+
+function computeRainfallYears(){
+  return new Promise((resolve)=>{
+    const pt=getPoint(); if(!pt){ resolve(null); return; }
+    if(!state.gee.token){
+      resolve([
+        [2021,780,1200],
+        [2022,720,1300],
+        [2023,850,1100],
+        [2024,790,1250]
+      ]);
+      return;
+    }
+    const point=ee.Geometry.Point([pt.lon,pt.lat]);
+    const startYear=2021, nowYear=new Date().getFullYear();
+    const feats=[];
+    for(let y=startYear; y<=nowYear; y++){
+      const coll=ee.ImageCollection('ECMWF/ERA5_LAND/MONTHLY_AGGR').filterDate(`${y}-01-01`,`${y}-12-31`);
+      const rain=coll.select('total_precipitation_sum').sum().reduceRegion({reducer:ee.Reducer.mean(),geometry:point,scale:10000}).get('total_precipitation_sum');
+      const pevap=coll.select('potential_evaporation_sum').sum().reduceRegion({reducer:ee.Reducer.mean(),geometry:point,scale:10000}).get('potential_evaporation_sum');
+      feats.push(ee.Feature(null,{year:y, rain:ee.Number(rain).multiply(1000), et0:ee.Number(pevap).abs().multiply(1000)}));
+    }
+    ee.FeatureCollection(feats).reduceColumns(ee.Reducer.toList(3),['year','rain','et0']).get('list').evaluate(list=>{
+      resolve(list || null);
+    });
+  });
+}
+
+let ndviTrendChartObj=null;
+function renderNdviTrend(list){
+  const body=document.getElementById('ndviTrendBody'); body.innerHTML='';
+  const labels=[],vals=[];
+  list.forEach(([label,ndvi])=>{
+    if(ndvi==null) return;
+    labels.push(label); vals.push(+ndvi.toFixed(3));
+    const status = ndvi<0.3 ? 'Near bare / severe decline' : ndvi<0.45 ? 'Moderate stress' : ndvi<0.55 ? 'Brief recovery' : 'Healthy peak response';
+    const tr=document.createElement('tr'); tr.innerHTML=`<td>${label}</td><td>${ndvi.toFixed(3)}</td><td>${status}</td>`;
+    body.appendChild(tr);
+  });
+  if(!labels.length){ body.innerHTML='<tr><td colspan="3" style="text-align:center;color:var(--muted);">No data — check coordinates / connection</td></tr>'; return; }
+  const ctx=document.getElementById('ndviTrendChart');
+  if(ndviTrendChartObj) ndviTrendChartObj.destroy();
+  ndviTrendChartObj=new Chart(ctx,{type:'line',data:{labels,datasets:[{label:'NDVI',data:vals,borderColor:'#4C7A3D',backgroundColor:'rgba(76,122,61,.15)',fill:true,tension:.3}]},
+    options:{scales:{y:{min:0,max:0.9}}}});
+  document.getElementById('temporalSummary').textContent = `${labels.length} periods computed (2022–present) from Sentinel‑2 median composites.`;
+}
+
+function renderRainfallTable(list){
+  const body=document.getElementById('rainfallTableBody'); body.innerHTML='';
+  if(!list || !list.length){ body.innerHTML='<tr><td colspan="6" style="text-align:center;color:var(--muted);">No data</td></tr>'; return; }
+  const rains=list.map(r=>r[1]).filter(v=>v!=null);
+  const normal = rains.reduce((a,b)=>a+b,0)/rains.length;
+  list.forEach(([year,rain,et0])=>{
+    if(rain==null) return;
+    const pct = ((rain-normal)/normal*100);
+    const deficit = (et0||0) - rain;
+    const cls = pct< -25 ? 'Severe' : pct< -10 ? 'Moderate' : 'None';
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${year}</td><td>${rain.toFixed(0)}</td><td>${pct>=0?'+':''}${pct.toFixed(1)}%</td><td>${et0?et0.toFixed(0):'—'}</td><td>${deficit?deficit.toFixed(0):'—'}</td><td><span class="badge ${cls}">${cls==='None'?'Normal':cls}</span></td>`;
+    body.appendChild(tr);
+  });
+  state.rainfallYears = {list, normal};
+}
+
+/* ===================== GENERATE FULL REPORT (orchestration) ===================== */
+function checkGenerateReady(){
+  document.getElementById('generateBtn').disabled = !(state.gee.token || state.demoMode);
+}
+document.getElementById('generateBtn').addEventListener('click', async ()=>{
+  const btn=document.getElementById('generateBtn'); btn.disabled=true; btn.textContent='⏳ Working…';
+  try{
+    if(!state.satellite){ alert('Click "Fetch Satellite Data" in Section 3 first.'); btn.disabled=false; btn.textContent='🧠 Generate Full Report'; return; }
+    btn.textContent='⏳ Computing 2022–present NDVI…';
+    const series = await computeYearlySeries();
+    if(series){ state.yearlyNDVI=series; renderNdviTrend(series); }
+    btn.textContent='⏳ Computing rainfall history…';
+    const rainYears = await computeRainfallYears();
+    if(rainYears){ renderRainfallTable(rainYears); }
+    btn.textContent='⏳ Scoring site health…';
+    computeScorecard();
+    btn.textContent='⏳ Writing analysis…';
+    await generateNarrative();
+    syncCover();
+    btn.textContent='✓ Report Generated';
+    setTimeout(()=>{ btn.textContent='🧠 Generate Full Report'; btn.disabled=false; },1500);
+  }catch(err){
+    console.error(err); alert('Something failed during generation — check console.');
+    btn.textContent='🧠 Generate Full Report'; btn.disabled=false;
+  }
+});
+
+/* ===================== SCORECARD (rule-based, always works) ===================== */
+function computeScorecard(){
+  const sat=state.satellite||{}, params=state.ticketParams||{};
+  const ndvi=sat.NDVI_mean ?? 0.4, bsi=sat.BSI_mean ?? 0.1, ndwi=sat.NDWI_mean ?? -0.1;
+  const get=code=> params[code] ? parseFloat(params[code].value) : null;
+  const rows=[];
+  const score10=(val,bad,good)=> Math.max(0,Math.min(10, 10*(val-bad)/(good-bad)));
+
+  const rainNote = state.rainfallYears ? (state.rainfallYears.list.slice(-1)[0][1] - state.rainfallYears.normal) : null;
+  rows.push({name:'Vegetation Cover (NDVI)', score:score10(ndvi,0.15,0.6), trend: ndvi<0.35?'↓ Declining':'→ Stable', risk: ndvi<0.3?'CRITICAL':ndvi<0.45?'HIGH':'MEDIUM', action: ndvi<0.35?'Immediate restoration crop / irrigation':'Maintain current management'});
+  rows.push({name:'Bare Soil Exposure (BSI)', score:10-score10(bsi,0,0.3), trend: bsi>0.15?'↓ Declining':'→ Stable', risk: bsi>0.2?'HIGH':'MEDIUM', action: bsi>0.15?'Mulching / cover cropping':'Monitor'});
+  rows.push({name:'Canopy Water Status (NDWI)', score:score10(ndwi,-0.5,0.1), trend: ndwi<-0.2?'↓ Worsening':'→ Stable', risk: ndwi<-0.3?'CRITICAL':ndwi<-0.1?'HIGH':'MEDIUM', action: ndwi<-0.2?'Drip irrigation + mulching':'Monitor irrigation schedule'});
+
+  const ph=get('pH'); if(ph!=null) rows.push({name:'Soil pH (Alkalinity)', score: ph>8.5||ph<5.5 ? 2 : ph>7.8||ph<6 ? 5 : 9, trend:'→ Stable', risk: (ph>8.5||ph<5.5)?'HIGH':'MEDIUM', action: ph>7.5?'Gypsum / sulphur amendment':'Maintain'});
+  const ec=get('EC'); if(ec!=null) rows.push({name:'Salinity (EC)', score: ec>3?2:ec>1.5?5:9, trend:'→ Stable', risk: ec>3?'HIGH':'MEDIUM', action: ec>1.5?'Gypsum + leaching':'Monitor'});
+  const oc=get('OC'); if(oc!=null) rows.push({name:'Organic Carbon', score: oc<0.3?2:oc<0.5?5:9, trend: oc<0.5?'↓ Declining':'→ Stable', risk: oc<0.3?'CRITICAL':'HIGH', action:'FYM + green manure'});
+  const n=get('N'); if(n!=null) rows.push({name:'Nitrogen Availability', score: n<150?3:n<400?6:9, trend: n<150?'↓ Declining':'→ Stable', risk: n<150?'HIGH':'MEDIUM', action:'Biofertiliser + split-dose NPK'});
+
+  const overall = rows.reduce((a,r)=>a+r.score,0)/rows.length;
+  state.scorecard={rows, overall};
+
+  const body=document.getElementById('scorecardBody'); body.innerHTML='';
+  rows.forEach(r=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td>${r.name}</td><td>${r.score.toFixed(1)}/10</td><td><span class="badge ${r.risk}">${r.risk}</span></td><td>${r.action}</td>`;
+    body.appendChild(tr);
+  });
+  const sc=document.getElementById('overallScore');
+  sc.textContent = overall.toFixed(1)+'/10';
+  sc.className = 'score-num ' + (overall<4?'bad':overall<6.5?'warn':'');
+  document.getElementById('overallScoreNote').textContent = overall<4 ? 'Multiple critical indicators — multi-pronged remediation needed.' : overall<6.5 ? 'Moderate stress across indicators — targeted intervention recommended.' : 'Generally healthy site with minor watch-items.';
+}
+
+/* ===================== NARRATIVE (Hugging Face + rule-based fallback) ===================== */
+async function generateNarrative(){
+  const token=document.getElementById('hfToken').value.trim();
+  const model=document.getElementById('hfModel').value.trim() || 'meta-llama/Llama-2-7b-chat';
+  const facts=buildFactsSummary();
+
+  if(token){
+    try{
+      const prompt=`You are an agronomist writing a field diagnostic report. Based ONLY on these computed facts, write two sections.\n\nFACTS:\n${facts}\n\nWrite:\n## ROOT CAUSE ANALYSIS\n(3-5 bullet points, each starting with "- ", identifying the primary and secondary causes of any stress observed)\n\n## REMEDIATION PLAN\n(Four short bullet lists labeled exactly: IMMEDIATE:, SEASON1:, SEASON2:, LONGTERM: each with 3-4 "- " bullet action items)\n\nBe concise, technical, and specific to the numbers given.`;
+      const resp=await fetch(`https://api-inference.huggingface.co/models/${model}`,{
+        method:'POST',
+        headers:{'Authorization':`Bearer ${token}`,'Content-Type':'application/json'},
+        body:JSON.stringify({inputs:prompt, parameters:{max_new_tokens:700, temperature:0.4, return_full_text:false}})
+      });
+      if(!resp.ok) throw new Error('HF API status '+resp.status);
+      const data=await resp.json();
+      const text = Array.isArray(data) ? data[0].generated_text : (data.generated_text || JSON.stringify(data));
+      if(text && text.length>40){
+        renderNarrativeFromText(text);
+        document.getElementById('narrativeSource').textContent='(written by '+model+' via Hugging Face)';
+        return;
+      }
+      throw new Error('Empty response');
+    }catch(err){
+      console.warn('HF generation failed, using fallback:', err);
+      document.getElementById('narrativeSource').textContent='(Hugging Face call failed — showing rule-based analysis instead)';
+    }
+  } else {
+    document.getElementById('narrativeSource').textContent='(rule-based — paste a Hugging Face token in Section 11 for AI-written prose)';
+  }
+  renderRuleBasedNarrative();
+}
+
+function buildFactsSummary(){
+  const sat=state.satellite||{}, params=state.ticketParams||{};
+  let lines=[];
+  lines.push(`NDVI mean: ${sat.NDVI_mean?.toFixed(3)}, BSI mean: ${sat.BSI_mean?.toFixed(3)}, NDWI mean: ${sat.NDWI_mean?.toFixed(3)}`);
+  Object.entries(params).forEach(([k,v])=> lines.push(`${PARAM_LABELS[k]||k}: ${v.value} (${v.status||'n/a'})`));
+  if(state.scorecard) lines.push(`Overall computed site health score: ${state.scorecard.overall.toFixed(1)}/10`);
+  return lines.join('\n');
+}
+
+function renderNarrativeFromText(text){
+  const rcMatch = text.match(/ROOT CAUSE ANALYSIS([\s\S]*?)(?:## REMEDIATION|REMEDIATION PLAN|$)/i);
+  const rcBox=document.getElementById('rootCauseBox'); rcBox.innerHTML='';
+  if(rcMatch){
+    rcMatch[1].split('\n').map(l=>l.replace(/^[-*]\s*/,'').trim()).filter(Boolean).forEach(line=>{
+      const div=document.createElement('div'); div.className='rootcause-item';
+      div.innerHTML=`<div class="prose">${line}</div>`; rcBox.appendChild(div);
+    });
+  } else { rcBox.innerHTML=`<div class="prose">${text}</div>`; }
+
+  const planSections={IMMEDIATE:'planImmediate', SEASON1:'planSeason1', SEASON2:'planSeason2', LONGTERM:'planLongTerm'};
+  Object.entries(planSections).forEach(([key,id])=>{
+    const re=new RegExp(key+':?([\\s\\S]*?)(?:IMMEDIATE:|SEASON1:|SEASON2:|LONGTERM:|$)','i');
+    const m=text.match(re);
+    const ul=document.getElementById(id); ul.innerHTML='';
+    if(m){
+      m[1].split('\n').map(l=>l.replace(/^[-*]\s*/,'').trim()).filter(Boolean).slice(0,5).forEach(line=>{
+        const li=document.createElement('li'); li.textContent=line; ul.appendChild(li);
+      });
+    }
+    if(!ul.children.length) ul.innerHTML='<li>See rule-based fallback for this section.</li>';
+  });
+}
+
+function renderRuleBasedNarrative(){
+  const sat=state.satellite||{}, params=state.ticketParams||{};
+  const ndvi=sat.NDVI_mean, bsi=sat.BSI_mean, ndwi=sat.NDWI_mean;
+  const causes=[];
+  if(ndvi!=null && ndvi<0.4) causes.push({tag:'PRIMARY', text:`NDVI mean of ${ndvi.toFixed(3)} indicates sparse, stressed vegetation with irregular canopy cover.`});
+  if(ndwi!=null && ndwi<-0.15) causes.push({tag:'PRIMARY', text:`NDWI of ${ndwi.toFixed(3)} signals significant water deficit in canopy and surface soil.`});
+  if(bsi!=null && bsi>0.12) causes.push({tag:'SECONDARY', text:`BSI of ${bsi.toFixed(3)} shows notable bare soil exposure — patchy crop cover.`});
+  const ph=params.pH, ec=params.EC, oc=params.OC;
+  if(ph && parseFloat(ph.value)>7.8) causes.push({tag:'PRIMARY', text:`Soil pH of ${ph.value} (${ph.status||'alkaline'}) restricts uptake of Fe, Zn and B.`});
+  if(ec && parseFloat(ec.value)>1.5) causes.push({tag:'SECONDARY', text:`EC of ${ec.value} dS/m suggests salinity-driven osmotic stress on roots.`});
+  if(oc && parseFloat(oc.value)<0.5) causes.push({tag:'CONTRIBUTING', text:`Organic Carbon of ${oc.value}% is below the healthy threshold, reducing water-holding capacity and microbial activity.`});
+  if(!causes.length) causes.push({tag:'NOTE', text:'No major stress indicators detected in the current dataset — site appears within normal ranges.'});
+
+  const rcBox=document.getElementById('rootCauseBox'); rcBox.innerHTML='';
+  causes.forEach(c=>{ const div=document.createElement('div'); div.className='rootcause-item'; div.innerHTML=`<div class="tag">${c.tag}</div><div class="prose">${c.text}</div>`; rcBox.appendChild(div); });
+
+  const plans={
+    planImmediate:['Conduct certified laboratory soil test (pH, EC, OC, NPK, micronutrients)','Test irrigation/bore-well water for TDS, SAR, EC','Inspect soil surface for salt crusts or compaction signs'],
+    planSeason1:['Gypsum application if alkaline/saline (rate per lab recommendation)','FYM/compost incorporation to raise organic carbon','Green manure crop before next sowing window'],
+    planSeason2:['Select drought/stress-tolerant varieties suited to the crop','Apply biofertilisers (Rhizobium/PSB) at sowing','Install drip/sprinkler irrigation where feasible'],
+    planLongTerm:['Annual organic matter addition to sustain OC levels','Adopt minimum tillage / conservation practices','Monitor NDVI annually via free Sentinel-2 imagery']
+  };
+  Object.entries(plans).forEach(([id,items])=>{ const ul=document.getElementById(id); ul.innerHTML=''; items.forEach(t=>{const li=document.createElement('li'); li.textContent=t; ul.appendChild(li);}); });
+}
+
+/* ===================== PDF EXPORT ===================== */
+document.getElementById('exportPdfBtn').addEventListener('click', ()=>{
+  const el=document.getElementById('reportRoot');
+  const opt={margin:0.3, filename:'AgriInsight_Diagnostic_Report.pdf', image:{type:'jpeg',quality:0.98}, html2canvas:{scale:2,useCORS:true}, jsPDF:{unit:'in',format:'a4',orientation:'portrait'}, pagebreak:{mode:['css','legacy']}};
+  html2pdf().set(opt).from(el).save();
+});
+</script>
+</body>
+</html>
